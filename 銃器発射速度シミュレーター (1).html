@@ -1,0 +1,1194 @@
+<!DOCTYPE html>
+<html lang="ja" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>銃器発射速度シミュレーター // TACTICAL ROF SIMULATOR</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+          },
+          colors: {
+            tactical: {
+              bg: '#0a0e14',
+              panel: '#111722',
+              border: '#1e293b',
+              cyan: '#06b6d4',
+              amber: '#f59e0b',
+              red: '#ef4444',
+              green: '#10b981'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* カスタムスクロールバーとタクティカルグリッド背景 */
+    body {
+      background-color: #0a0e14;
+      background-image: 
+        linear-gradient(to right, rgba(6, 182, 212, 0.04) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(6, 182, 212, 0.04) 1px, transparent 1px);
+      background-size: 24px 24px;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* カスタムレンジスライダー */
+    input[type=range] {
+      -webkit-appearance: none;
+      background: transparent;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      height: 16px;
+      width: 10px;
+      border-radius: 2px;
+      background: #06b6d4;
+      cursor: pointer;
+      margin-top: -6px;
+      box-shadow: 0 0 8px rgba(6, 182, 212, 0.8);
+    }
+    input[type=range]::-webkit-slider-runnable-track {
+      width: 100%;
+      height: 4px;
+      cursor: pointer;
+      background: #1e293b;
+      border-radius: 2px;
+    }
+    input[type=range]:focus {
+      outline: none;
+    }
+
+    /* ログエリアのスクロールバー */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0a0e14;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #1e293b;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #06b6d4;
+    }
+
+    /* マズルフラッシュアニメーション */
+    @keyframes flashAnim {
+      0% { opacity: 1; transform: scale(1.2); }
+      100% { opacity: 0; transform: scale(0.5); }
+    }
+    .muzzle-flash-active {
+      animation: flashAnim 0.06s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="text-slate-200 min-h-screen flex flex-col font-sans antialiased selection:bg-cyan-500 selection:text-slate-950">
+
+  <!-- トップヘッダー -->
+  <header class="border-b border-slate-800 bg-slate-950/80 backdrop-blur-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-3 h-3 rounded-full bg-cyan-400 animate-pulse shadow-[0_0_10px_#06b6d4]"></div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-wider text-white flex items-center gap-2">
+            <span>BALLISTICS // ROF SIMULATOR</span>
+            <span class="text-xs font-mono px-2 py-0.5 rounded bg-cyan-950 text-cyan-400 border border-cyan-800/60">v2.4</span>
+          </h1>
+          <p class="text-xs text-slate-400 hidden sm:block">銃器発射速度・リコイル・弾薬消費リアルタイムシミュレーター</p>
+        </div>
+      </div>
+
+      <!-- オーディオ＆ステータスコントロール -->
+      <div class="flex items-center gap-2 sm:gap-3">
+        <div class="hidden md:flex items-center gap-2 text-xs font-mono text-slate-400 bg-slate-900 px-3 py-1.5 rounded border border-slate-800">
+          <span>[SPACE] 射撃</span>
+          <span class="text-slate-600">|</span>
+          <span>[R] リロード</span>
+        </div>
+        <button id="btn-mute" class="flex items-center gap-2 px-3 py-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-mono transition-colors cursor-pointer">
+          <span id="mute-icon">🔊</span>
+          <span id="mute-text" class="text-cyan-400">SOUND: ON</span>
+        </button>
+        <button id="btn-reset" class="flex items-center gap-1.5 px-3 py-1.5 rounded bg-red-950/60 hover:bg-red-900/80 border border-red-800/60 text-red-300 text-xs font-mono transition-colors cursor-pointer">
+          <span>↺</span>
+          <span>リセット</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- メインコンテンツグリッド -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <!-- 左カラム：銃器設定＆プリセット (4カラム) -->
+    <section class="lg:col-span-4 flex flex-col gap-4">
+      <!-- プリセット選択パネル -->
+      <div class="bg-tactical-panel border border-tactical-border rounded-lg p-4 shadow-lg">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-xs font-mono font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-2">
+            <span>⚙ 銃器プリセット選択</span>
+          </h2>
+          <span id="current-weapon-badge" class="text-xs font-mono px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/30">M4A1</span>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-2" id="preset-buttons">
+          <button data-preset="M4A1" class="preset-btn active text-left p-2.5 rounded border border-cyan-500 bg-cyan-950/30 transition-all cursor-pointer">
+            <div class="font-bold text-sm text-white">M4A1</div>
+            <div class="text-[11px] font-mono text-cyan-300">800 RPM / 30発</div>
+          </button>
+          <button data-preset="AK47" class="preset-btn text-left p-2.5 rounded border border-slate-800 bg-slate-900/60 hover:border-slate-600 transition-all cursor-pointer">
+            <div class="font-bold text-sm text-slate-200">AK-47</div>
+            <div class="text-[11px] font-mono text-slate-400">600 RPM / 30発</div>
+          </button>
+          <button data-preset="MP5" class="preset-btn text-left p-2.5 rounded border border-slate-800 bg-slate-900/60 hover:border-slate-600 transition-all cursor-pointer">
+            <div class="font-bold text-sm text-slate-200">MP5</div>
+            <div class="text-[11px] font-mono text-slate-400">800 RPM / 30発</div>
+          </button>
+          <button data-preset="MG42" class="preset-btn text-left p-2.5 rounded border border-slate-800 bg-slate-900/60 hover:border-slate-600 transition-all cursor-pointer">
+            <div class="font-bold text-sm text-slate-200">MG42</div>
+            <div class="text-[11px] font-mono text-slate-400">1200 RPM / 100発</div>
+          </button>
+          <button data-preset="CUSTOM" class="preset-btn col-span-2 sm:col-span-1 lg:col-span-2 text-left p-2.5 rounded border border-slate-800 bg-slate-900/60 hover:border-slate-600 transition-all cursor-pointer">
+            <div class="font-bold text-sm text-amber-400">CUSTOM (カスタム)</div>
+            <div class="text-[11px] font-mono text-slate-400">自由パラメータ調整</div>
+          </button>
+        </div>
+      </div>
+
+      <!-- パラメータ詳細調整パネル -->
+      <div class="bg-tactical-panel border border-tactical-border rounded-lg p-4 shadow-lg flex-1 flex flex-col justify-between gap-4">
+        <div>
+          <h2 class="text-xs font-mono font-bold uppercase tracking-wider text-cyan-400 mb-4">
+            🎛 スペック・パラメータ調整
+          </h2>
+
+          <div class="space-y-4">
+            <!-- 発射速度 (RPM) -->
+            <div>
+              <div class="flex justify-between items-center mb-1">
+                <label class="text-xs text-slate-300 font-semibold">発射速度 (RPM)</label>
+                <div class="flex items-center gap-1">
+                  <input type="number" id="input-rpm" min="100" max="1500" step="10" value="800"
+                    class="w-20 bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-right font-mono text-sm text-cyan-400 focus:border-cyan-500 focus:outline-none">
+                  <span class="text-xs font-mono text-slate-500">RPM</span>
+                </div>
+              </div>
+              <input type="range" id="slider-rpm" min="100" max="1500" step="10" value="800" class="w-full">
+              <div class="flex justify-between text-[10px] font-mono text-slate-500 mt-0.5">
+                <span>100</span>
+                <span id="interval-display">発射間隔: 75.0 ms</span>
+                <span>1500</span>
+              </div>
+            </div>
+
+            <!-- マガジン容量 -->
+            <div>
+              <div class="flex justify-between items-center mb-1">
+                <label class="text-xs text-slate-300 font-semibold">マガジン容量</label>
+                <div class="flex items-center gap-1">
+                  <input type="number" id="input-mag" min="5" max="200" step="1" value="30"
+                    class="w-20 bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-right font-mono text-sm text-cyan-400 focus:border-cyan-500 focus:outline-none">
+                  <span class="text-xs font-mono text-slate-500">発</span>
+                </div>
+              </div>
+              <input type="range" id="slider-mag" min="5" max="200" step="1" value="30" class="w-full">
+              <div class="flex justify-between text-[10px] font-mono text-slate-500 mt-0.5">
+                <span>5</span>
+                <span id="dump-time-display">撃ち切り時間: 2.25 秒</span>
+                <span>200</span>
+              </div>
+            </div>
+
+            <!-- リロード時間 -->
+            <div>
+              <div class="flex justify-between items-center mb-1">
+                <label class="text-xs text-slate-300 font-semibold">リロード時間</label>
+                <div class="flex items-center gap-1">
+                  <input type="number" id="input-reload" min="0.5" max="5.0" step="0.1" value="2.0"
+                    class="w-20 bg-slate-950 border border-slate-700 rounded px-2 py-0.5 text-right font-mono text-sm text-amber-400 focus:border-amber-500 focus:outline-none">
+                  <span class="text-xs font-mono text-slate-500">秒</span>
+                </div>
+              </div>
+              <input type="range" id="slider-reload" min="0.5" max="5.0" step="0.1" value="2.0" class="w-full">
+              <div class="flex justify-between text-[10px] font-mono text-slate-500 mt-0.5">
+                <span>0.5s</span>
+                <span>2.5s</span>
+                <span>5.0s</span>
+              </div>
+            </div>
+
+            <!-- 発射モード (セレクター) -->
+            <div class="pt-2 border-t border-slate-800/80">
+              <label class="block text-xs text-slate-300 font-semibold mb-2">発射モード (セレクター)</label>
+              <div class="grid grid-cols-3 gap-2" id="fire-mode-group">
+                <button data-mode="AUTO" class="mode-btn active py-2 px-2 rounded border border-amber-500 bg-amber-500/20 text-amber-300 font-mono text-xs font-bold transition-all cursor-pointer">
+                  FULL AUTO
+                </button>
+                <button data-mode="BURST" class="mode-btn py-2 px-2 rounded border border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-500 font-mono text-xs font-bold transition-all cursor-pointer">
+                  3-BURST
+                </button>
+                <button data-mode="SEMI" class="mode-btn py-2 px-2 rounded border border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-500 font-mono text-xs font-bold transition-all cursor-pointer">
+                  SEMI AUTO
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 理論値サマリーボックス -->
+        <div class="bg-slate-950/90 border border-slate-800 rounded p-3 font-mono text-xs space-y-1.5">
+          <div class="flex justify-between">
+            <span class="text-slate-400">理論発射速度 (RPS):</span>
+            <span id="theory-rps" class="text-cyan-400 font-bold">13.33 発/秒</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-400">理論実効RPM (持続):</span>
+            <span id="theory-effective-rpm" class="text-amber-400 font-bold">423.5 RPM</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 中央カラム：ターゲット＆射撃コントロール (5カラム) -->
+    <section class="lg:col-span-5 flex flex-col gap-4">
+      <!-- 弾道・着弾シミュレーションキャンバス -->
+      <div class="bg-tactical-panel border border-tactical-border rounded-lg p-4 shadow-lg flex flex-col relative overflow-hidden">
+        <div class="flex items-center justify-between mb-2 z-10">
+          <h2 class="text-xs font-mono font-bold uppercase tracking-wider text-cyan-400 flex items-center gap-2">
+            <span>🎯 弾道・リコイル分散ターゲット</span>
+          </h2>
+          <div class="flex items-center gap-2">
+            <span id="recoil-heat-badge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-400 border border-slate-700">
+              集弾拡散: 0%
+            </span>
+            <button id="btn-clear-target" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer">
+              弾痕消去
+            </button>
+          </div>
+        </div>
+
+        <!-- キャンバスコンテナ -->
+        <div id="canvas-container" class="relative w-full aspect-square max-h-[340px] mx-auto bg-slate-950 rounded border border-slate-800 overflow-hidden">
+          <canvas id="target-canvas" class="w-full h-full block"></canvas>
+          
+          <!-- マズルフラッシュ視覚エフェクト -->
+          <div id="muzzle-flash" class="pointer-events-none absolute inset-0 bg-radial from-amber-300/30 via-amber-500/10 to-transparent opacity-0 flex items-center justify-center">
+            <div class="w-24 h-24 rounded-full bg-amber-400/20 blur-xl"></div>
+          </div>
+
+          <!-- リロード中オーバーレイ -->
+          <div id="reload-overlay" class="hidden absolute inset-0 bg-slate-950/75 backdrop-blur-[2px] flex flex-col items-center justify-center p-6 z-20">
+            <div class="text-amber-400 font-mono font-bold text-lg tracking-widest animate-pulse mb-2">
+              RELOADING...
+            </div>
+            <div class="w-full max-w-[220px] h-2.5 bg-slate-800 rounded-full overflow-hidden border border-slate-700">
+              <div id="reload-progress-bar" class="h-full bg-amber-400 transition-none w-0"></div>
+            </div>
+            <div id="reload-time-left" class="text-xs font-mono text-slate-300 mt-1.5">0.0s</div>
+          </div>
+        </div>
+
+        <!-- マガジン残弾ビジュアルインジケーター -->
+        <div class="mt-4">
+          <div class="flex justify-between items-end mb-1.5">
+            <span class="text-xs font-mono text-slate-400">MAGAZINE CAPACITY</span>
+            <div class="font-mono">
+              <span id="ammo-current" class="text-2xl font-bold text-white">30</span>
+              <span class="text-sm text-slate-500">/ <span id="ammo-max">30</span></span>
+            </div>
+          </div>
+          <!-- 弾丸アイコンバーコンテナ -->
+          <div id="ammo-visual-bar" class="w-full h-7 bg-slate-950 border border-slate-800 rounded p-1 flex items-center gap-[2px] overflow-hidden">
+            <!-- JSで動的に弾丸バーを生成 -->
+          </div>
+        </div>
+      </div>
+
+      <!-- インタラクティブ射撃コントロールパネル -->
+      <div class="bg-tactical-panel border border-tactical-border rounded-lg p-4 shadow-lg flex-1 flex flex-col justify-center gap-3">
+        <div class="grid grid-cols-3 gap-3 h-full min-h-[84px]">
+          <!-- トリガー（射撃）ボタン -->
+          <button id="btn-fire" class="col-span-2 relative overflow-hidden rounded-lg bg-gradient-to-b from-cyan-600 to-cyan-700 hover:from-cyan-500 hover:to-cyan-600 active:from-amber-500 active:to-amber-600 border border-cyan-400/50 shadow-[0_0_20px_rgba(6,182,212,0.25)] active:shadow-[0_0_25px_rgba(245,158,11,0.5)] flex flex-col items-center justify-center p-3 transition-all cursor-pointer touch-none">
+            <span class="text-base sm:text-lg font-bold tracking-wider text-white drop-shadow">🔥 トリガーを引く</span>
+            <span class="text-[11px] font-mono text-cyan-100/80 mt-0.5">長押し / [SPACE] キー</span>
+          </button>
+
+          <!-- リロードボタン -->
+          <button id="btn-reload" class="col-span-1 rounded-lg bg-slate-800 hover:bg-slate-700 active:bg-amber-600 border border-slate-600 flex flex-col items-center justify-center p-3 transition-all cursor-pointer">
+            <span class="text-sm sm:text-base font-bold text-amber-400">↻ リロード</span>
+            <span class="text-[11px] font-mono text-slate-400 mt-0.5">[R] キー</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右カラム：リアルタイム統計＆発射ログ (3カラム) -->
+    <section class="lg:col-span-3 flex flex-col gap-4">
+      <!-- リアルタイム統計ダッシュボード -->
+      <div class="bg-tactical-panel border border-tactical-border rounded-lg p-4 shadow-lg">
+        <h2 class="text-xs font-mono font-bold uppercase tracking-wider text-cyan-400 mb-3 flex items-center justify-between">
+          <span>📊 リアルタイム統計</span>
+          <span id="sim-status-dot" class="inline-block w-2 h-2 rounded-full bg-slate-600"></span>
+        </h2>
+
+        <div class="grid grid-cols-2 lg:grid-cols-1 gap-2.5 font-mono">
+          <!-- 実測/設定 RPM -->
+          <div class="bg-slate-950/80 border border-slate-800/90 rounded p-2.5">
+            <div class="text-[11px] text-slate-400">設定発射速度 / RPS</div>
+            <div class="flex items-baseline justify-between mt-0.5">
+              <span id="stat-rpm" class="text-lg font-bold text-cyan-400">800 <span class="text-xs font-normal">RPM</span></span>
+              <span id="stat-rps" class="text-xs text-slate-300">13.3/s</span>
+            </div>
+          </div>
+
+          <!-- 実効RPM (リロード込み) -->
+          <div class="bg-slate-950/80 border border-slate-800/90 rounded p-2.5">
+            <div class="text-[11px] text-slate-400">実効RPM (リロード込平均)</div>
+            <div class="flex items-baseline justify-between mt-0.5">
+              <span id="stat-effective-rpm" class="text-lg font-bold text-amber-400">0 <span class="text-xs font-normal">RPM</span></span>
+              <span id="stat-efficiency" class="text-xs text-slate-400">0%</span>
+            </div>
+          </div>
+
+          <!-- 総発射数 -->
+          <div class="bg-slate-950/80 border border-slate-800/90 rounded p-2.5">
+            <div class="text-[11px] text-slate-400">総発射弾数</div>
+            <div class="text-lg font-bold text-white mt-0.5">
+              <span id="stat-total-shots">0</span> <span class="text-xs font-normal text-slate-400">発</span>
+            </div>
+          </div>
+
+          <!-- 経過時間 & リロード回数 -->
+          <div class="bg-slate-950/80 border border-slate-800/90 rounded p-2.5">
+            <div class="flex justify-between text-[11px] text-slate-400">
+              <span>経過時間</span>
+              <span>リロード回数</span>
+            </div>
+            <div class="flex items-baseline justify-between mt-0.5">
+              <span id="stat-elapsed" class="text-base font-bold text-slate-200">0.00s</span>
+              <span id="stat-reloads" class="text-base font-bold text-amber-300">0回</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 発射ログタイムライン -->
+      <div class="bg-tactical-panel border border-tactical-border rounded-lg p-4 shadow-lg flex-1 flex flex-col min-h-[240px] max-h-[420px]">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs font-mono font-bold uppercase tracking-wider text-cyan-400">
+            📟 発射ログタイムライン
+          </h2>
+          <button id="btn-clear-log" class="text-[10px] font-mono text-slate-400 hover:text-white cursor-pointer">
+            クリア
+          </button>
+        </div>
+        <div id="event-log" class="flex-1 bg-slate-950 border border-slate-800 rounded p-2.5 overflow-y-auto font-mono text-[11px] space-y-1">
+          <div class="text-slate-500">[00.00s] システム準備完了。トリガーを引いて開始...</div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    /**
+     * Web Audio API を用いた合成銃声・リロード音ジェネレーター
+     * 外部音声ファイルを使用せず、ホワイトノイズとオシレーターでリアルな音響を生成
+     */
+    class TacticalAudioEngine {
+      constructor() {
+        this.ctx = null;
+        this.isMuted = false;
+        this.noiseBuffer = null;
+      }
+
+      init() {
+        if (!this.ctx) {
+          const AudioContext = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AudioContext();
+          this.createNoiseBuffer();
+        }
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      }
+
+      // 銃声の破裂音用ホワイトノイズバッファを事前生成
+      createNoiseBuffer() {
+        const bufferSize = this.ctx.sampleRate * 0.5;
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+        this.noiseBuffer = buffer;
+      }
+
+      toggleMute() {
+        this.isMuted = !this.isMuted;
+        return this.isMuted;
+      }
+
+      // 発射音（乾いた破裂音 + 低音の衝撃波 + 薬莢の金属音）
+      playGunshot(rpm) {
+        if (this.isMuted) return;
+        this.init();
+
+        const now = this.ctx.currentTime;
+
+        // 1. 発射ガス破裂音（バンドパスフィルタを通したホワイトノイズ）
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = this.noiseBuffer;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        // 高RPMの銃ほど少し高めの鋭い音にする
+        filter.frequency.setValueAtTime(rpm > 900 ? 1400 : 1050, now);
+        filter.Q.setValueAtTime(0.8, now);
+
+        const noiseGain = this.ctx.createGain();
+        noiseGain.gain.setValueAtTime(0.45, now);
+        noiseGain.gain.exponentialRampToValueAtTime(0.01, now + 0.085);
+
+        noise.connect(filter);
+        filter.connect(noiseGain);
+        noiseGain.connect(this.ctx.destination);
+
+        noise.start(now);
+        noise.stop(now + 0.09);
+
+        // 2. ボルト作動・低音パンチ（オシレーター）
+        const osc = this.ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(160, now);
+        osc.frequency.exponentialRampToValueAtTime(42, now + 0.06);
+
+        const oscGain = this.ctx.createGain();
+        oscGain.gain.setValueAtTime(0.5, now);
+        oscGain.gain.exponentialRampToValueAtTime(0.01, now + 0.065);
+
+        osc.connect(oscGain);
+        oscGain.connect(this.ctx.destination);
+
+        osc.start(now);
+        osc.stop(now + 0.07);
+      }
+
+      // 弾切れカチッ音（ドライファイア音）
+      playEmptyClick() {
+        if (this.isMuted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+
+        const osc = this.ctx.createOscillator();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(900, now);
+        osc.frequency.exponentialRampToValueAtTime(300, now + 0.02);
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.15, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.025);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.03);
+      }
+
+      // リロード開始音（マガジンリリース音）
+      playReloadStart() {
+        if (this.isMuted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(450, now);
+        osc.frequency.linearRampToValueAtTime(220, now + 0.08);
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.2, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.09);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.1);
+      }
+
+      // リロード完了音（ボルトリリース・ガチャッという2段階金属音）
+      playReloadComplete() {
+        if (this.isMuted) return;
+        this.init();
+        const now = this.ctx.currentTime;
+
+        [0, 0.07].forEach((offset, idx) => {
+          const osc = this.ctx.createOscillator();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(idx === 0 ? 520 : 780, now + offset);
+          osc.frequency.exponentialRampToValueAtTime(180, now + offset + 0.05);
+
+          const gain = this.ctx.createGain();
+          gain.gain.setValueAtTime(0.25, now + offset);
+          gain.gain.exponentialRampToValueAtTime(0.01, now + offset + 0.055);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now + offset);
+          osc.stop(now + offset + 0.06);
+        });
+      }
+    }
+
+    /**
+     * 銃器発射速度＆弾道シミュレーター コアロジック
+     */
+    class FirearmSimulatorApp {
+      constructor() {
+        this.audio = new TacticalAudioEngine();
+
+        // プリセット定義
+        this.presets = {
+          M4A1:   { name: 'M4A1',   rpm: 800,  mag: 30,  reload: 2.0, mode: 'AUTO' },
+          AK47:   { name: 'AK-47',  rpm: 600,  mag: 30,  reload: 2.5, mode: 'AUTO' },
+          MP5:    { name: 'MP5',    rpm: 800,  mag: 30,  reload: 1.8, mode: 'AUTO' },
+          MG42:   { name: 'MG42',   rpm: 1200, mag: 100, reload: 4.0, mode: 'AUTO' },
+          CUSTOM: { name: 'CUSTOM', rpm: 750,  mag: 40,  reload: 2.2, mode: 'AUTO' }
+        };
+
+        // 現在の武器設定
+        this.config = { ...this.presets.M4A1 };
+
+        // シミュレーション状態
+        this.state = {
+          currentAmmo: this.config.mag,
+          isTriggerHeld: false,
+          triggerJustPressed: false,
+          burstRemaining: 0,
+          cooldown: 0,
+          isReloading: false,
+          reloadTimer: 0,
+          // 統計データ
+          hasStarted: false,
+          elapsedTime: 0,
+          totalShots: 0,
+          reloadCount: 0,
+          // リコイル（反動・集弾拡散 0.0〜1.0）
+          recoilHeat: 0,
+          recoilOffsetY: 0,
+          bulletHoles: [] // { x, y, alpha, id }
+        };
+
+        this.lastFrameTime = performance.now();
+        this.initDOM();
+        this.bindEvents();
+        this.resizeCanvas();
+        this.updateAllUI(true);
+
+        // メインループ開始
+        requestAnimationFrame((t) => this.loop(t));
+      }
+
+      initDOM() {
+        // プリセット＆設定入力
+        this.elPresetBtns = document.querySelectorAll('.preset-btn');
+        this.elWeaponBadge = document.getElementById('current-weapon-badge');
+        this.elInputRpm = document.getElementById('input-rpm');
+        this.elSliderRpm = document.getElementById('slider-rpm');
+        this.elInputMag = document.getElementById('input-mag');
+        this.elSliderMag = document.getElementById('slider-mag');
+        this.elInputReload = document.getElementById('input-reload');
+        this.elSliderReload = document.getElementById('slider-reload');
+        this.elModeBtns = document.querySelectorAll('.mode-btn');
+
+        // 理論値表示
+        this.elIntervalDisp = document.getElementById('interval-display');
+        this.elDumpTimeDisp = document.getElementById('dump-time-display');
+        this.elTheoryRps = document.getElementById('theory-rps');
+        this.elTheoryEffRpm = document.getElementById('theory-effective-rpm');
+
+        // ターゲット・キャンバス
+        this.elCanvasContainer = document.getElementById('canvas-container');
+        this.elCanvas = document.getElementById('target-canvas');
+        this.ctx = this.elCanvas.getContext('2d');
+        this.elMuzzleFlash = document.getElementById('muzzle-flash');
+        this.elRecoilBadge = document.getElementById('recoil-heat-badge');
+
+        // リロードオーバーレイ
+        this.elReloadOverlay = document.getElementById('reload-overlay');
+        this.elReloadBar = document.getElementById('reload-progress-bar');
+        this.elReloadTimeLeft = document.getElementById('reload-time-left');
+
+        // 残弾インジケーター
+        this.elAmmoCurrent = document.getElementById('ammo-current');
+        this.elAmmoMax = document.getElementById('ammo-max');
+        this.elAmmoBar = document.getElementById('ammo-visual-bar');
+
+        // 操作ボタン
+        this.elBtnFire = document.getElementById('btn-fire');
+        this.elBtnReload = document.getElementById('btn-reload');
+        this.elBtnReset = document.getElementById('btn-reset');
+        this.elBtnMute = document.getElementById('btn-mute');
+        this.elBtnClearTarget = document.getElementById('btn-clear-target');
+        this.elBtnClearLog = document.getElementById('btn-clear-log');
+
+        // 統計＆ログ
+        this.elStatusDot = document.getElementById('sim-status-dot');
+        this.elStatRpm = document.getElementById('stat-rpm');
+        this.elStatRps = document.getElementById('stat-rps');
+        this.elStatEffRpm = document.getElementById('stat-effective-rpm');
+        this.elStatEfficiency = document.getElementById('stat-efficiency');
+        this.elStatTotalShots = document.getElementById('stat-total-shots');
+        this.elStatElapsed = document.getElementById('stat-elapsed');
+        this.elStatReloads = document.getElementById('stat-reloads');
+        this.elEventLog = document.getElementById('event-log');
+      }
+
+      bindEvents() {
+        // ウィンドウリサイズ時のキャンバス調整
+        window.addEventListener('resize', () => this.resizeCanvas());
+
+        // プリセット選択
+        this.elPresetBtns.forEach(btn => {
+          btn.addEventListener('click', () => {
+            const key = btn.dataset.preset;
+            this.applyPreset(key);
+          });
+        });
+
+        // スライダーと数値入力の同期
+        const syncParam = (slider, input, min, max, isFloat, callback) => {
+          const updateVal = (raw) => {
+            let val = isFloat ? parseFloat(raw) : parseInt(raw, 10);
+            if (isNaN(val)) return;
+            val = Math.max(min, Math.min(max, val));
+            slider.value = val;
+            input.value = val;
+            this.selectCustomBadge();
+            callback(val);
+            this.updateTheoryStats();
+          };
+          slider.addEventListener('input', (e) => updateVal(e.target.value));
+          input.addEventListener('change', (e) => updateVal(e.target.value));
+        };
+
+        syncParam(this.elSliderRpm, this.elInputRpm, 100, 1500, false, (v) => {
+          this.config.rpm = v;
+        });
+
+        syncParam(this.elSliderMag, this.elInputMag, 5, 200, false, (v) => {
+          this.config.mag = v;
+          if (!this.state.isReloading && this.state.currentAmmo > v) {
+            this.state.currentAmmo = v;
+          }
+          this.renderAmmoBar();
+        });
+
+        syncParam(this.elSliderReload, this.elInputReload, 0.5, 5.0, true, (v) => {
+          this.config.reload = v;
+        });
+
+        // 発射モード切替
+        this.elModeBtns.forEach(btn => {
+          btn.addEventListener('click', () => {
+            this.config.mode = btn.dataset.mode;
+            this.elModeBtns.forEach(b => {
+              const active = b.dataset.mode === this.config.mode;
+              b.className = active
+                ? 'mode-btn active py-2 px-2 rounded border border-amber-500 bg-amber-500/20 text-amber-300 font-mono text-xs font-bold transition-all cursor-pointer'
+                : 'mode-btn py-2 px-2 rounded border border-slate-700 bg-slate-900 text-slate-400 hover:border-slate-500 font-mono text-xs font-bold transition-all cursor-pointer';
+            });
+            this.addLog(`発射モード変更: ${this.config.mode}`, 'text-cyan-400');
+          });
+        });
+
+        // トリガー操作（マウス＆タッチ）
+        const pressTrigger = (e) => {
+          if (e.cancelable) e.preventDefault();
+          this.audio.init();
+          if (!this.state.isTriggerHeld) {
+            this.state.isTriggerHeld = true;
+            this.state.triggerJustPressed = true;
+            if (this.config.mode === 'BURST' && this.state.burstRemaining === 0 && !this.state.isReloading) {
+              this.state.burstRemaining = 3;
+            }
+          }
+        };
+        const releaseTrigger = () => {
+          this.state.isTriggerHeld = false;
+          this.state.triggerJustPressed = false;
+        };
+
+        this.elBtnFire.addEventListener('mousedown', pressTrigger);
+        this.elBtnFire.addEventListener('touchstart', pressTrigger, { passive: false });
+        window.addEventListener('mouseup', releaseTrigger);
+        window.addEventListener('touchend', releaseTrigger);
+
+        // キーボード操作 (Spaceで射撃、Rでリロード)
+        window.addEventListener('keydown', (e) => {
+          if (document.activeElement.tagName === 'INPUT') return;
+          if (e.code === 'Space') {
+            e.preventDefault();
+            if (!e.repeat) pressTrigger(e);
+          } else if (e.code === 'KeyR') {
+            e.preventDefault();
+            this.startReload();
+          }
+        });
+        window.addEventListener('keyup', (e) => {
+          if (e.code === 'Space') {
+            releaseTrigger();
+          }
+        });
+
+        // リロード・リセット・ミュート・クリアボタン
+        this.elBtnReload.addEventListener('click', () => this.startReload());
+        this.elBtnReset.addEventListener('click', () => this.resetSimulation());
+        this.elBtnClearTarget.addEventListener('click', () => {
+          this.state.bulletHoles = [];
+          this.drawTarget();
+        });
+        this.elBtnClearLog.addEventListener('click', () => {
+          this.elEventLog.innerHTML = '';
+        });
+        this.elBtnMute.addEventListener('click', () => {
+          const muted = this.audio.toggleMute();
+          document.getElementById('mute-icon').textContent = muted ? '🔇' : '🔊';
+          const txt = document.getElementById('mute-text');
+          txt.textContent = muted ? 'SOUND: OFF' : 'SOUND: ON';
+          txt.className = muted ? 'text-slate-500' : 'text-cyan-400';
+        });
+      }
+
+      applyPreset(key) {
+        const p = this.presets[key];
+        if (!p) return;
+
+        this.config = { ...p };
+        this.elWeaponBadge.textContent = p.name;
+
+        // プリセットボタンの見た目更新
+        this.elPresetBtns.forEach(btn => {
+          const isTarget = btn.dataset.preset === key;
+          btn.className = isTarget
+            ? 'preset-btn active text-left p-2.5 rounded border border-cyan-500 bg-cyan-950/30 transition-all cursor-pointer'
+            : 'preset-btn text-left p-2.5 rounded border border-slate-800 bg-slate-900/60 hover:border-slate-600 transition-all cursor-pointer';
+        });
+
+        // 入力欄反映
+        this.elSliderRpm.value = p.rpm;
+        this.elInputRpm.value = p.rpm;
+        this.elSliderMag.value = p.mag;
+        this.elInputMag.value = p.mag;
+        this.elSliderReload.value = p.reload;
+        this.elInputReload.value = p.reload;
+
+        this.resetSimulation(false);
+        this.addLog(`プリセットロード: ${p.name} (${p.rpm} RPM / ${p.mag}発)`, 'text-amber-400');
+      }
+
+      selectCustomBadge() {
+        this.config.name = 'CUSTOM';
+        this.elWeaponBadge.textContent = 'CUSTOM';
+        this.elPresetBtns.forEach(btn => {
+          const isCustom = btn.dataset.preset === 'CUSTOM';
+          btn.className = isCustom
+            ? 'preset-btn active col-span-2 sm:col-span-1 lg:col-span-2 text-left p-2.5 rounded border border-amber-500 bg-amber-950/20 transition-all cursor-pointer'
+            : 'preset-btn text-left p-2.5 rounded border border-slate-800 bg-slate-900/60 hover:border-slate-600 transition-all cursor-pointer';
+        });
+      }
+
+      resetSimulation(logMsg = true) {
+        this.state.currentAmmo = this.config.mag;
+        this.state.isTriggerHeld = false;
+        this.state.triggerJustPressed = false;
+        this.state.burstRemaining = 0;
+        this.state.cooldown = 0;
+        this.state.isReloading = false;
+        this.state.reloadTimer = 0;
+        this.state.hasStarted = false;
+        this.state.elapsedTime = 0;
+        this.state.totalShots = 0;
+        this.state.reloadCount = 0;
+        this.state.recoilHeat = 0;
+        this.state.recoilOffsetY = 0;
+        this.state.bulletHoles = [];
+
+        this.elReloadOverlay.classList.add('hidden');
+        this.updateAllUI(true);
+        this.drawTarget();
+
+        if (logMsg) {
+          this.elEventLog.innerHTML = '';
+          this.addLog('シミュレーション統計をリセットしました。', 'text-slate-400');
+        }
+      }
+
+      startReload() {
+        if (this.state.isReloading || this.state.currentAmmo === this.config.mag) return;
+
+        this.state.isReloading = true;
+        this.state.reloadTimer = this.config.reload;
+        this.state.burstRemaining = 0;
+        this.audio.playReloadStart();
+
+        this.elReloadOverlay.classList.remove('hidden');
+        this.addLog(`リロード開始 (${this.config.reload.toFixed(1)}秒)...`, 'text-amber-400');
+      }
+
+      fireSingleShot() {
+        if (!this.state.hasStarted) {
+          this.state.hasStarted = true;
+        }
+
+        this.state.currentAmmo--;
+        this.state.totalShots++;
+
+        // 発射間隔（秒）をクールダウンに加算（累積誤差防止）
+        const fireInterval = 60 / this.config.rpm;
+        this.state.cooldown += fireInterval;
+
+        // 音響エフェクト
+        this.audio.playGunshot(this.config.rpm);
+
+        // マズルフラッシュ視覚エフェクト
+        this.elMuzzleFlash.classList.remove('muzzle-flash-active');
+        void this.elMuzzleFlash.offsetWidth; // リフロー強制でアニメーション再始動
+        this.elMuzzleFlash.classList.add('muzzle-flash-active');
+
+        // リコイル（反動・集弾拡散）計算
+        // 高RPMほど反動の蓄積が速い
+        const heatIncrement = 0.06 + (this.config.rpm / 1500) * 0.08;
+        this.state.recoilHeat = Math.min(1.0, this.state.recoilHeat + heatIncrement);
+        this.state.recoilOffsetY = Math.min(18, this.state.recoilOffsetY + 4.5);
+
+        // 着弾点の計算（中心からのズレ）
+        const maxSpreadRadius = 110; // ピクセル
+        const currentSpread = 6 + Math.pow(this.state.recoilHeat, 1.4) * maxSpreadRadius;
+        // 連射すると上に跳ね上がりつつ左右に散るリコイルパターン
+        const verticalClimb = this.state.recoilHeat * 45;
+        const angle = Math.random() * Math.PI * 2;
+        const dist = Math.sqrt(Math.random()) * currentSpread;
+
+        const hitX = Math.cos(angle) * dist;
+        const hitY = Math.sin(angle) * dist - verticalClimb;
+
+        this.state.bulletHoles.push({ x: hitX, y: hitY });
+        if (this.state.bulletHoles.length > 250) {
+          this.state.bulletHoles.shift();
+        }
+
+        // 残弾ゼロになったら自動でリロード開始
+        if (this.state.currentAmmo === 0) {
+          this.addLog(`発射 #${this.state.totalShots} [マガジン空]`, 'text-red-400');
+          this.startReload();
+        } else if (this.state.totalShots === 1 || this.state.totalShots % 10 === 0) {
+          this.addLog(`発射 #${this.state.totalShots} (残弾: ${this.state.currentAmmo}/${this.config.mag})`, 'text-slate-300');
+        }
+
+        this.renderAmmoBar();
+      }
+
+      // メイン更新ループ (dt: 秒)
+      update(dt) {
+        // 計測開始後の経過時間加算
+        if (this.state.hasStarted) {
+          this.state.elapsedTime += dt;
+        }
+
+        // リコイル（反動）の自然減衰
+        if (this.state.recoilHeat > 0) {
+          this.state.recoilHeat = Math.max(0, this.state.recoilHeat - dt * 0.85);
+        }
+        if (this.state.recoilOffsetY > 0) {
+          this.state.recoilOffsetY = Math.max(0, this.state.recoilOffsetY - dt * 65);
+        }
+
+        // リロード中の処理
+        if (this.state.isReloading) {
+          this.state.reloadTimer -= dt;
+          const progress = Math.min(100, Math.max(0, ((this.config.reload - this.state.reloadTimer) / this.config.reload) * 100));
+          this.elReloadBar.style.width = `${progress}%`;
+          this.elReloadTimeLeft.textContent = `${Math.max(0, this.state.reloadTimer).toFixed(1)}s`;
+
+          if (this.state.reloadTimer <= 0) {
+            this.state.isReloading = false;
+            this.state.currentAmmo = this.config.mag;
+            this.state.reloadCount++;
+            this.state.cooldown = 0;
+            this.elReloadOverlay.classList.add('hidden');
+            this.audio.playReloadComplete();
+            this.renderAmmoBar();
+            this.addLog(`リロード完了！ (${this.config.mag}発装填)`, 'text-emerald-400');
+          }
+          return;
+        }
+
+        // クールダウン減少
+        if (this.state.cooldown > 0) {
+          this.state.cooldown -= dt;
+          if (this.state.cooldown < 0) this.state.cooldown = 0;
+        }
+
+        // 発射判定（発射モード別）
+        let shouldFire = false;
+        if (this.config.mode === 'AUTO') {
+          shouldFire = this.state.isTriggerHeld;
+        } else if (this.config.mode === 'BURST') {
+          if (this.state.burstRemaining > 0) {
+            shouldFire = true;
+          }
+        } else if (this.config.mode === 'SEMI') {
+          if (this.state.triggerJustPressed) {
+            shouldFire = true;
+            this.state.triggerJustPressed = false;
+          }
+        }
+
+        // クールダウン完了時に発射実行（高RPM時は1フレームで複数発処理可能に）
+        while (shouldFire && this.state.cooldown <= 0 && !this.state.isReloading) {
+          if (this.state.currentAmmo > 0) {
+            this.fireSingleShot();
+            if (this.config.mode === 'BURST') {
+              this.state.burstRemaining--;
+              if (this.state.burstRemaining <= 0) {
+                shouldFire = false;
+              }
+            }
+            if (this.config.mode === 'SEMI') {
+              shouldFire = false;
+            }
+          } else {
+            this.audio.playEmptyClick();
+            this.startReload();
+            shouldFire = false;
+          }
+        }
+      }
+
+      loop(now) {
+        const dt = Math.min(0.1, (now - this.lastFrameTime) / 1000); // 最大0.1s制限
+        this.lastFrameTime = now;
+
+        this.update(dt);
+        this.updateRealtimeStats();
+        this.drawTarget();
+
+        requestAnimationFrame((t) => this.loop(t));
+      }
+
+      // 理論値の更新
+      updateTheoryStats() {
+        const intervalMs = 60000 / this.config.rpm;
+        const rps = this.config.rpm / 60;
+        const dumpTime = (this.config.mag / rps);
+        // 持続実効RPM = 1マガジン弾数 / (撃ち切り時間 + リロード時間) * 60
+        const cycleTime = dumpTime + this.config.reload;
+        const effRpm = (this.config.mag / cycleTime) * 60;
+
+        this.elIntervalDisp.textContent = `発射間隔: ${intervalMs.toFixed(1)} ms`;
+        this.elDumpTimeDisp.textContent = `撃ち切り時間: ${dumpTime.toFixed(2)} 秒`;
+        this.elTheoryRps.textContent = `${rps.toFixed(2)} 発/秒`;
+        this.elTheoryEffRpm.textContent = `${effRpm.toFixed(1)} RPM`;
+      }
+
+      // リアルタイム統計UIの更新
+      updateRealtimeStats() {
+        const rps = this.config.rpm / 60;
+        this.elStatRpm.innerHTML = `${this.config.rpm} <span class="text-xs font-normal">RPM</span>`;
+        this.elStatRps.textContent = `${rps.toFixed(1)}/s`;
+        this.elStatTotalShots.textContent = this.state.totalShots;
+        this.elStatElapsed.textContent = `${this.state.elapsedTime.toFixed(2)}s`;
+        this.elStatReloads.textContent = `${this.state.reloadCount}回`;
+
+        // 実測・実効RPMの算出
+        let actualEffRpm = 0;
+        if (this.state.elapsedTime > 0.1 && this.state.totalShots > 0) {
+          actualEffRpm = (this.state.totalShots / this.state.elapsedTime) * 60;
+        }
+        const efficiency = Math.min(100, Math.round((actualEffRpm / this.config.rpm) * 100));
+        this.elStatEffRpm.innerHTML = `${Math.round(actualEffRpm)} <span class="text-xs font-normal">RPM</span>`;
+        this.elStatEfficiency.textContent = `${efficiency}%`;
+
+        // 集弾拡散バッジ
+        const heatPct = Math.round(this.state.recoilHeat * 100);
+        this.elRecoilBadge.textContent = `集弾拡散: ${heatPct}%`;
+        if (heatPct > 70) {
+          this.elRecoilBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-red-950/80 text-red-400 border border-red-700';
+        } else if (heatPct > 30) {
+          this.elRecoilBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-amber-950/80 text-amber-400 border border-amber-700';
+        } else {
+          this.elRecoilBadge.className = 'text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-400 border border-slate-700';
+        }
+
+        // 稼働インジケータードット
+        if (this.state.isTriggerHeld && !this.state.isReloading) {
+          this.elStatusDot.className = 'inline-block w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#06b6d4]';
+        } else if (this.state.isReloading) {
+          this.elStatusDot.className = 'inline-block w-2 h-2 rounded-full bg-amber-400 animate-ping';
+        } else {
+          this.elStatusDot.className = 'inline-block w-2 h-2 rounded-full bg-slate-600';
+        }
+      }
+
+      // マガジン残弾ビジュアルバー描画
+      renderAmmoBar() {
+        const cur = this.state.currentAmmo;
+        const max = this.config.mag;
+        this.elAmmoCurrent.textContent = cur;
+        this.elAmmoMax.textContent = max;
+
+        // 残弾割合に応じた文字色
+        const ratio = cur / max;
+        if (cur === 0) {
+          this.elAmmoCurrent.className = 'text-2xl font-bold text-red-500';
+        } else if (ratio <= 0.25) {
+          this.elAmmoCurrent.className = 'text-2xl font-bold text-amber-400';
+        } else {
+          this.elAmmoCurrent.className = 'text-2xl font-bold text-white';
+        }
+
+        // 50発以下なら1発ずつの薬莢バー、51発以上なら連続プログレスバーで視認性を確保
+        this.elAmmoBar.innerHTML = '';
+        if (max <= 50) {
+          for (let i = 0; i < max; i++) {
+            const bullet = document.createElement('div');
+            const isLoaded = i < cur;
+            let colorClass = 'bg-slate-800/60';
+            if (isLoaded) {
+              colorClass = ratio <= 0.25 ? 'bg-amber-400 shadow-[0_0_4px_#f59e0b]' : 'bg-cyan-400 shadow-[0_0_4px_#06b6d4]';
+            }
+            bullet.className = `flex-1 h-full rounded-[1px] transition-colors duration-75 ${colorClass}`;
+            this.elAmmoBar.appendChild(bullet);
+          }
+        } else {
+          const fill = document.createElement('div');
+          const colorClass = ratio <= 0.25 ? 'bg-amber-400' : 'bg-cyan-400';
+          fill.className = `h-full rounded-sm transition-all duration-75 ${colorClass}`;
+          fill.style.width = `${ratio * 100}%`;
+          this.elAmmoBar.appendChild(fill);
+        }
+      }
+
+      updateAllUI(rebuildAmmo = false) {
+        this.updateTheoryStats();
+        this.updateRealtimeStats();
+        if (rebuildAmmo) this.renderAmmoBar();
+      }
+
+      // ターゲットキャンバスのリサイズ処理
+      resizeCanvas() {
+        const rect = this.elCanvasContainer.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        this.elCanvas.width = rect.width * dpr;
+        this.elCanvas.height = rect.height * dpr;
+        this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        this.drawTarget();
+      }
+
+      // ターゲットと弾痕・レティクルの描画
+      drawTarget() {
+        const rect = this.elCanvasContainer.getBoundingClientRect();
+        const w = rect.width;
+        const h = rect.height;
+        const cx = w / 2;
+        const cy = h / 2 + 15; // リコイル上昇を見やすくするため中心をやや下に配置
+
+        const ctx = this.ctx;
+        ctx.clearRect(0, 0, w, h);
+
+        // 1. 同心円ターゲットリング
+        const radii = [25, 55, 90, 125];
+        radii.forEach((r, idx) => {
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.strokeStyle = idx === 0 ? 'rgba(6, 182, 212, 0.5)' : 'rgba(30, 41, 59, 0.9)';
+          ctx.lineWidth = idx === 0 ? 1.5 : 1;
+          ctx.stroke();
+        });
+
+        // 2. 十字グリッド線
+        ctx.beginPath();
+        ctx.moveTo(0, cy);
+        ctx.lineTo(w, cy);
+        ctx.moveTo(cx, 0);
+        ctx.lineTo(cx, h);
+        ctx.strokeStyle = 'rgba(30, 41, 59, 0.7)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // 3. 着弾痕（Bullet Holes）の描画
+        this.state.bulletHoles.forEach((hole, index) => {
+          const hx = cx + hole.x;
+          const hy = cy + hole.y;
+          const isLatest = index === this.state.bulletHoles.length - 1;
+
+          // 着弾クレーター
+          ctx.beginPath();
+          ctx.arc(hx, hy, isLatest ? 4 : 3, 0, Math.PI * 2);
+          ctx.fillStyle = isLatest ? '#f59e0b' : 'rgba(148, 163, 184, 0.85)';
+          ctx.fill();
+
+          if (isLatest) {
+            ctx.beginPath();
+            ctx.arc(hx, hy, 8, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(245, 158, 11, 0.6)';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+          }
+        });
+
+        // 4. 現在の拡散予測サークル（レティクル）
+        const spreadRadius = 6 + Math.pow(this.state.recoilHeat, 1.4) * 110;
+        const reticleY = cy - (this.state.recoilHeat * 45) - this.state.recoilOffsetY;
+
+        ctx.beginPath();
+        ctx.arc(cx, reticleY, spreadRadius, 0, Math.PI * 2);
+        ctx.strokeStyle = this.state.recoilHeat > 0.6 ? 'rgba(239, 68, 68, 0.75)' : 'rgba(6, 182, 212, 0.75)';
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // 中心ドット
+        ctx.beginPath();
+        ctx.arc(cx, reticleY, 2, 0, Math.PI * 2);
+        ctx.fillStyle = '#06b6d4';
+        ctx.fill();
+      }
+
+      // タイムラインログ追加
+      addLog(message, colorClass = 'text-slate-300') {
+        const entry = document.createElement('div');
+        const timeStr = this.state.elapsedTime.toFixed(2).padStart(5, '0');
+        entry.className = `${colorClass} leading-tight`;
+        entry.textContent = `[${timeStr}s] ${message}`;
+        this.elEventLog.appendChild(entry);
+
+        // ログ件数制限と自動スクロール
+        while (this.elEventLog.children.length > 80) {
+          this.elEventLog.removeChild(this.elEventLog.firstChild);
+        }
+        this.elEventLog.scrollTop = this.elEventLog.scrollHeight;
+      }
+    }
+
+    // DOM読み込み完了後にアプリ起動
+    window.addEventListener('DOMContentLoaded', () => {
+      window.simulatorApp = new FirearmSimulatorApp();
+    });
+  </script>
+</body>
+</html>
